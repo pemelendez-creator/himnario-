@@ -2061,6 +2061,30 @@ body.pj-obs-mode #obsScreen { display: block; position: fixed; inset: 0; font-fa
 .pj-pcard img { width: 100%; aspect-ratio: 16/9; object-fit: contain; display: block; }
 .pj-pcard span { position: absolute; left: 4px; top: 4px; background: rgba(0,0,0,.65); color: #fff; font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; }
 .pj-pcard.live { border-color: #dc3545; box-shadow: 0 0 0 2px rgba(220,53,69,.35); }
+/* v44: vista Siguiente (solo iPad) */
+.pj-top > .pj-prevwrap { grid-row: 1; }
+.pj-nextbox { grid-column: 1; grid-row: 2; display: flex; gap: 12px; align-items: stretch; margin-top: -2px; }
+.pj-top { grid-template-rows: auto auto; }
+.pj-top > .pj-side { grid-column: 2; grid-row: 1 / span 2; }
+.pj-nextprev { width: 52%; flex: none; aspect-ratio: 16 / 9; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.2); position: relative; overflow: hidden; outline: 3px solid transparent; }
+.pj-nextprev.sin::after { content: attr(data-txt); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; letter-spacing: .1em; font-size: .8rem; z-index: 5; }
+.pj-nextinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 4px; }
+.pj-nextinfo .nx-lbl { font-size: .68rem; font-weight: 800; letter-spacing: .12em; color: var(--text-secondary); }
+.pj-nextinfo .nx-big { font-size: 2rem; font-weight: 800; line-height: 1.05; color: var(--primary); }
+.pj-nextinfo .nx-big small { font-size: .9rem; font-weight: 600; color: var(--text-secondary); }
+.pj-nextinfo .nx-sub { font-size: .82rem; color: var(--text-secondary); line-height: 1.35; }
+.pj-nextinfo .rojo { color: #dc3545 !important; }
+.pj-nextinfo .naranjo { color: #d9822b; }
+.pj-nextbox.ultima .pj-nextprev { outline-color: #dc3545; }
+.pj-nextbox.ultima .pj-nextprev::before { content: 'FIN'; position: absolute; top: 6px; left: 6px; z-index: 6; background: #dc3545; color: #fff; font-size: .62rem; font-weight: 800; letter-spacing: .1em; padding: 2px 8px; border-radius: 8px; }
+.pj-nextbox.ultima .nx-big { animation: nxpulso 1.2s ease-in-out infinite; }
+@keyframes nxpulso { 50% { opacity: .45; } }
+.pj-nextbox.vacia .pj-nextprev { opacity: .5; }
+@media (max-width: 760px) {
+  .pj-top > .pj-side { grid-column: 1; grid-row: auto; }
+  .pj-nextbox { grid-row: auto; }
+}
+.pj-nextinfo .nx-big.nx-tit { font-size: 1.15rem; line-height: 1.25; }
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#1f4d2b">
@@ -2419,7 +2443,7 @@ const SERVICE_KEY = 'himnario_service';
 const HYMNAL_VERSION = 'v34_seleccion';
 /* Biblioteca = solo la seleccion del Excel. La primera publicacion reemplaza la biblioteca vieja completa. */
 const BASE_SET = 'seleccion-65-2026-11';
-const APP_BUILD = 'v43';
+const APP_BUILD = 'v44';
 
 let hymns = [];
 let serviceList = [];
@@ -6349,6 +6373,71 @@ function pjPresBorrar(id) {
       pjRenderLive(); if (pjTab === 'predica') pjPresMark();
     });
   }, 1500);
+})();
+</script>
+<script>
+// ═══════════════════════════════════════
+// v44: VISTA "SIGUIENTE" en el iPad (solo en el control, no sale en el data
+// ni en el coordinador): muestra la proxima diapositiva y avisa cuando es la
+// ultima estrofa de la alabanza.
+// ═══════════════════════════════════════
+function pjNextPreview() {
+  const it = pjDeck.items[pjDeck.idx + 1];
+  if (it) return { it, deck: pjDeck, i: pjDeck.idx + 1 };
+  if (pjDeck.tipo === 'cancion' && pjDeck.songIdx >= 0 && serviceList[pjDeck.songIdx + 1]) {
+    const j = pjDeck.songIdx + 1, h = serviceList[j];
+    try {
+      const sl = h.tipo ? pjPartSlides(h, j) : pjSongSlides(h, j);
+      return { it: sl[0], despues: h, fin: true };
+    } catch (e) { return { despues: h, fin: true }; }
+  }
+  return { fin: true, ultimo: true };
+}
+function pjNextRender() {
+  const box = document.getElementById('pjNextBox'); if (!box) return;
+  const mini = document.getElementById('pjNextPrev'), info = document.getElementById('pjNextInfo');
+  const enVivo = pjDeck.idx >= 0 && pjDeck.items.length > 0;
+  const esCancion = pjDeck.tipo === 'cancion' && !pjDeck.parte;
+  const n = pjDeck.items.length, k = pjDeck.idx + 1;
+  const nx = pjNextPreview();
+  const ultima = enVivo && esCancion && k === n;
+  box.classList.toggle('ultima', ultima);
+  box.classList.toggle('vacia', !enVivo);
+  // dibujar la proxima diapositiva como se vera en el data
+  if (nx.it) {
+    const st = Object.assign({}, pjState, { ticker: { on: false, texto: '' }, reloj: null });
+    if (nx.it.tipo === 'video' && nx.it.media) { st.modo = 'media'; st.media = Object.assign({ play: false }, nx.it.media); st.slide = nx.it; }
+    else { st.modo = 'texto'; st.slide = nx.it; st.media = null; }
+    if (mini.offsetParent !== null) pjRender(mini, st, pjImg);
+    mini.classList.remove('sin');
+  } else { mini.classList.add('sin'); mini.dataset.txt = nx.ultimo ? 'FIN DEL SERVICIO' : ''; if (mini.offsetParent !== null) pjRender(mini, Object.assign({}, pjState, { modo: 'logo', slide: null, ticker: { on: false } }), pjImg); }
+  // texto de ayuda
+  const tit = h => { const num = h && !h.tipo ? hymnNum(h) : null; return (num !== null ? num + ' · ' : '') + (h ? h.title : ''); };
+  let html;
+  if (!enVivo) html = '<div class="nx-lbl">SIGUIENTE</div><div class="nx-big">—</div><div class="nx-sub">Toca una estrofa para empezar</div>';
+  else if (ultima) html = '<div class="nx-lbl rojo">ÚLTIMA ESTROFA</div><div class="nx-big rojo">FINAL</div>' +
+    '<div class="nx-sub">Al tocar <b>Siguiente</b> termina la alabanza' + (nx.despues ? '<br>Después: <b>' + esc(tit(nx.despues)) + '</b>' : '') + '</div>';
+  else if (esCancion) html = '<div class="nx-lbl">SIGUIENTE</div><div class="nx-big">' + (k + 1) + ' <small>de ' + n + '</small></div>' +
+    '<div class="nx-sub">' + (k + 1 === n ? '<b class="naranjo">La que sigue es la última</b>' : 'En pantalla: ' + k + ' de ' + n) + '</div>';
+  else if (nx.despues) html = '<div class="nx-lbl">DESPUÉS</div><div class="nx-big nx-tit">' + esc(tit(nx.despues)) + '</div><div class="nx-sub">' + (nx.despues.tipo ? 'Parte del culto (solo coordinador)' : 'Al tocar <b>Siguiente</b> empieza esta alabanza') + '</div>';
+  else if (nx.it && !nx.fin) html = '<div class="nx-lbl">SIGUIENTE</div><div class="nx-big">' + (k + 1) + ' <small>de ' + n + '</small></div><div class="nx-sub">' + esc((pjDeck.titulo || '')) + '</div>';
+  else html = '<div class="nx-lbl rojo">FINAL</div><div class="nx-big rojo">Fin</div><div class="nx-sub">No hay más diapositivas aquí</div>';
+  if (info._h !== html) { info._h = html; info.innerHTML = html; }
+}
+(function () {
+  const _rv = pjRenderView;
+  pjRenderView = function () {
+    _rv.apply(this, arguments);
+    const wrap = document.querySelector('#pjBody .pj-prevwrap');
+    if (wrap && !document.getElementById('pjNextBox')) {
+      wrap.insertAdjacentHTML('afterend', '<div class="pj-nextbox" id="pjNextBox"><div class="pj-nextprev" id="pjNextPrev"></div><div class="pj-nextinfo" id="pjNextInfo"></div></div>');
+      const pv = document.getElementById('pjNextPrev'); pv._pj = false; pv._key = '';
+      requestAnimationFrame(pjNextRender);
+    }
+  };
+  const _rl = pjRenderLive;
+  pjRenderLive = function () { _rl.apply(this, arguments); try { pjNextRender(); } catch (e) { console.warn('siguiente', e); } };
+  window.addEventListener('resize', () => { const m = document.getElementById('pjNextPrev'); if (m) { m._key = ''; pjNextRender(); } });
 })();
 </script>
 </body>
