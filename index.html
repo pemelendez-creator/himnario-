@@ -2443,7 +2443,7 @@ const SERVICE_KEY = 'himnario_service';
 const HYMNAL_VERSION = 'v34_seleccion';
 /* Biblioteca = solo la seleccion del Excel. La primera publicacion reemplaza la biblioteca vieja completa. */
 const BASE_SET = 'seleccion-65-2026-11';
-const APP_BUILD = 'v44';
+const APP_BUILD = 'v45';
 
 let hymns = [];
 let serviceList = [];
@@ -6421,7 +6421,7 @@ function pjNextRender() {
     '<div class="nx-sub">' + (k + 1 === n ? '<b class="naranjo">La que sigue es la última</b>' : 'En pantalla: ' + k + ' de ' + n) + '</div>';
   else if (nx.despues) html = '<div class="nx-lbl">DESPUÉS</div><div class="nx-big nx-tit">' + esc(tit(nx.despues)) + '</div><div class="nx-sub">' + (nx.despues.tipo ? 'Parte del culto (solo coordinador)' : 'Al tocar <b>Siguiente</b> empieza esta alabanza') + '</div>';
   else if (nx.it && !nx.fin) html = '<div class="nx-lbl">SIGUIENTE</div><div class="nx-big">' + (k + 1) + ' <small>de ' + n + '</small></div><div class="nx-sub">' + esc((pjDeck.titulo || '')) + '</div>';
-  else html = '<div class="nx-lbl rojo">FINAL</div><div class="nx-big rojo">Fin</div><div class="nx-sub">No hay más diapositivas aquí</div>';
+  else html = '<div class="nx-lbl">SIGUIENTE</div><div class="nx-big">—</div><div class="nx-sub">' + (pjDeck.tipo === 'aviso' ? 'Aviso en pantalla' : 'Es la última de esta lista') + '</div>';
   if (info._h !== html) { info._h = html; info.innerHTML = html; }
 }
 (function () {
@@ -6438,6 +6438,77 @@ function pjNextRender() {
   const _rl = pjRenderLive;
   pjRenderLive = function () { _rl.apply(this, arguments); try { pjNextRender(); } catch (e) { console.warn('siguiente', e); } };
   window.addEventListener('resize', () => { const m = document.getElementById('pjNextPrev'); if (m) { m._key = ''; pjNextRender(); } });
+})();
+</script>
+<script>
+// ═══════════════════════════════════════
+// v45: DOS CONTROLES SINCRONIZADOS (PC del data + iPad)
+// Lo que se proyecta desde un aparato se refleja en el otro: la misma
+// cancion/capitulo/presentacion, la estrofa marcada, "Siguiente" y la vista
+// de la estrofa siguiente. Cada envio lleva quien lo hizo y en que lista va.
+// ═══════════════════════════════════════
+const PJ_DEV = 'd' + Math.random().toString(36).slice(2, 9);
+function pjDeckInfo() {
+  const d = pjDeck || {};
+  return { tipo: d.tipo || '', songIdx: d.songIdx === undefined ? -1 : d.songIdx, idx: d.idx === undefined ? -1 : d.idx,
+    b: d.b === undefined ? null : d.b, c: d.c === undefined ? null : d.c, titulo: d.titulo || '',
+    pres: d.tipo === 'pres' && d.items[0] ? d.items[0].pres : null, parte: !!d.parte };
+}
+(function () {
+  const _push = pjPush;
+  pjPush = function () {
+    pjState.origen = PJ_DEV;
+    pjState.deck = pjDeckInfo();
+    return _push.apply(this, arguments);
+  };
+})();
+function pjMismoDeck(a, b) {
+  return a && b && a.tipo === b.tipo && a.songIdx === b.songIdx && a.b === b.b && a.c === b.c && (a.pres || null) === (b.pres || null) && (a.titulo || '') === (b.titulo || '');
+}
+function pjAdoptarDeck(d, slide) {
+  if (!d || !d.tipo) return;
+  const fin = () => {
+    if (d.idx >= -1 && pjDeck.items && d.idx < pjDeck.items.length) pjDeck.idx = d.idx;
+    const tab = { cancion: 'canciones', pres: 'predica', biblia: 'biblia', aviso: 'avisos' }[d.tipo];
+    if (pjTab === tab) pjRenderTab(); else { pjMarkCards(false); pjRenderLive(); }
+  };
+  const local = pjDeckInfo();
+  if (pjMismoDeck(local, d)) { fin(); return; }
+  if (d.tipo === 'cancion') {
+    let ok = false;
+    if (d.songIdx >= 0 && serviceList[d.songIdx]) ok = pjLoadSong(d.songIdx);
+    else if (d.titulo) { const h = hymns.find(x => x.title === d.titulo); if (h) ok = pjLoadSong(-1, h); }
+    if (ok) fin();
+  } else if (d.tipo === 'biblia' && d.b !== null && d.c !== null) {
+    pjLoadBible().then(() => { pjLoadChapter(d.b, d.c); fin(); }).catch(() => {});
+  } else if (d.tipo === 'pres' && d.pres && typeof pjPresDeck === 'function') {
+    pjDeck = pjPresDeck(d.pres); pjPresLoad(d.pres); fin();
+  } else if (d.tipo === 'aviso' && slide) {
+    pjDeck = { tipo: 'aviso', items: [slide], idx: -1, songIdx: -1 }; fin();
+  }
+}
+(function () {
+  let code = '', un = null;
+  setInterval(() => {
+    if (!fbReady || !fbDb || typeof roomCode === 'undefined') return;
+    if ((roomCode || '') === code) return;
+    if (un) { try { un(); } catch (e) {} un = null; }
+    code = roomCode || '';
+    if (!code || role !== 'director') return;
+    un = FB.onValue(FB.ref(fbDb, 'salas/' + code + '/proyector'), s => {
+      const p = s.val();
+      if (!p || !p.origen || p.origen === PJ_DEV) return;
+      // la escucha original ya copio el estado; si no alcanzo, se copia aqui
+      if (p.v !== pjState.v) {
+        pjState = Object.assign(pjDefaults(), p);
+        pjState.estilo = Object.assign({ tam: 1, mayus: false, pie: true, marca: true }, p.estilo || {});
+        pjState.ticker = Object.assign({ on: false, texto: '' }, p.ticker || {});
+        pjSaveLocal();
+      }
+      if (p.deck) pjAdoptarDeck(p.deck, p.slide);
+      pjRenderLive();
+    });
+  }, 1000);
 })();
 </script>
 </body>
